@@ -39,7 +39,7 @@ Ideas List:
 4. Modes. Every behaviour in Voxite (image quality, GIFs, animations, sounds, etc) will be its own setting. A mode is just a preset that flips a bunch of those settings at once. The User picks a mode and can still tweak any setting after. Modes:
   - "Casual Mode" - the default mode on first launch. A good balance between speed and quality. (This replaces the "Optimised Mode" idea, they were basically the same thing.)
   - "Light Speed Mode" - for people who live on slow or limited internet connections. Spends as little wifi or data as possible and prioritises speed over quality. Configurable: image quality, whether GIFs autoplay, showing file sizes before loading, only loading images/videos/files when you click on them, etc.
-  - "Gaming Mode" (name WIP) - for Users that want the best and smoothest gaming experience while Voxite runs in the background. Uses as little CPU, RAM and internet as possible so everything goes to the game, BUT voice chat must still be smooth and clear. Voice quality is the one thing this mode does not sacrifice.
+  - "Focused Mode" - for Users that want the best and smoothest gaming experience while Voxite runs in the background. Uses as little CPU, RAM and internet as possible so everything goes to the game, BUT voice chat must still be smooth and clear. Voice quality is the one thing this mode does not sacrifice.
   - "Silent Mode" - Voxite at its most minimal. Minimal GUI, no sounds, no animations. For when you want Voxite open but out of your way.
   - "Custom Mode" - whatever the User sets up themselves. If you change settings from a preset, you're in Custom Mode, and you can save it.
   - More modes when I think about them!
@@ -52,5 +52,8 @@ Ideas List:
 6. More stuff coming soon
 
 What Discord does wrong:
-(Every annoyance I have with Discord goes here. Each one is a feature idea!)
-- coming soon
+- The constant feeling of them wanting money. Discord constantly adds features that throw a new button in your face saying "buy this" or "buy that".
+- Bad reporting system that doesnt get taken seriously, like reporting a server.
+- Lagging my game. When I have discord in the background, and I'm playing on a CPU heavy game, discord can actually lag it a lot. This especially happens when I have the overlay turned on which is nice, but then again, I don't want my fps to drop.
+- Putting nearly every possible feature behind a paywall. Yes, I know they need money to keep the servers up, but some stuff gets pushed too far.
+- Not focusing on improving the app. They constantly worry about money, while leaving features that people want, like directional audio, in the dust. I don't get it.

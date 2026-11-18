@@ -9,6 +9,7 @@ use std::{
 fn main() {
     let listener = TcpListener::bind("127.0.0.1:7878").expect("Failed to start server");
 
+    // Universal list location of all clients for every thread to use.
     let clients = Arc::new(Mutex::new(HashMap::new()));
 
     for result in listener.incoming() {
@@ -38,7 +39,6 @@ fn handle_client(
 
     let bytes_read = reader.read_line(&mut name).unwrap_or(0);
 
-    // 3. Maybe move this thing into a function?
     if bytes_read == 0 {
         return;
     }
@@ -50,6 +50,7 @@ fn handle_client(
         broadcast(&mut list, &format!("{name} joined the chat\n"));
     }
     println!("User connected, name: {name}, IP: {addr}");
+
     loop {
         let mut line = String::new();
         let bytes_read = reader.read_line(&mut line).unwrap_or(0);
@@ -66,10 +67,10 @@ fn handle_client(
 
         broadcast(&mut list, &message);
     }
+}
 
-    fn broadcast(list: &mut HashMap<SocketAddr, TcpStream>, message: &str) {
-        for client in list.values_mut() {
-            let _ = client.write_all(message.as_bytes());
-        }
+fn broadcast(list: &mut HashMap<SocketAddr, TcpStream>, message: &str) {
+    for client in list.values_mut() {
+        let _ = client.write_all(message.as_bytes());
     }
 }
