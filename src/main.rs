@@ -1,43 +1,46 @@
-use std::{
-    collections::HashMap,
-    io::{BufRead, BufReader, Write},
-    net::{SocketAddr, TcpListener, TcpStream},
-    sync::{Arc, Mutex},
-    thread,
+use std::{collections::HashMap, net::SocketAddr, sync::Arc};
+
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    net::{TcpListener, TcpStream, tcp::OwnedWriteHalf},
+    sync::Mutex,
 };
 
-fn main() {
-    let listener = TcpListener::bind("127.0.0.1:7878").expect("Failed to start server");
+#[tokio::main]
+async fn main() {
+    let listener = TcpListener::bind("127.0.0.1:7878")
+        .await
+        .expect("Failed to start server");
 
-    // Universal list location of all clients for every thread to use.
+    // Universal list location of all clients for every task to use.
     let clients = Arc::new(Mutex::new(HashMap::new()));
 
-    for result in listener.incoming() {
-        let stream = result.expect("Failed to accept connection");
-        let addr = stream.peer_addr().expect("Failed to grab IP");
+    loop {
+        let (stream, addr) = listener
+            .accept()
+            .await
+            .expect("Failed to accept connection");
 
         let clients = Arc::clone(&clients);
 
-        thread::spawn(move || {
-            handle_client(stream, clients, addr);
-        });
+        tokio::spawn(async move { handle_client(stream, clients, addr).await });
     }
 }
 
-fn handle_client(
+async fn handle_client(
     mut stream: TcpStream,
-    clients: Arc<Mutex<HashMap<SocketAddr, TcpStream>>>,
+    clients: Arc<Mutex<HashMap<SocketAddr, OwnedWriteHalf>>>,
     addr: SocketAddr,
 ) {
     // Asks for users name and connect them after they answered
-    let _ = stream.write_all(b"Enter your name: ");
-    let stream_for_list = stream.try_clone().expect("Failed to clone stream");
+    let _ = stream.write_all(b"Enter your name: ").await;
+    let (read_half, write_half) = stream.into_split();
 
-    // Move stream into reader
-    let mut reader = BufReader::new(stream);
+    // Split stream into read/write half for universal write usage
+    let mut reader = BufReader::new(read_half);
     let mut name = String::new();
 
-    let bytes_read = reader.read_line(&mut name).unwrap_or(0);
+    let bytes_read = reader.read_line(&mut name).await.unwrap_or(0);
 
     if bytes_read == 0 {
         return;
@@ -45,19 +48,19 @@ fn handle_client(
 
     let name = name.trim().to_string();
     {
-        let mut list = clients.lock().expect("Lock failed");
-        list.insert(addr, stream_for_list);
-        broadcast(&mut list, &format!("{name} joined the chat\n"));
+        let mut list = clients.lock().await;
+        list.insert(addr, write_half);
+        broadcast(&mut list, &format!("{name} joined the chat\n")).await;
     }
     println!("User connected, name: {name}, IP: {addr}");
 
     loop {
         let mut line = String::new();
-        let bytes_read = reader.read_line(&mut line).unwrap_or(0);
-        let mut list = clients.lock().expect("Lock failed");
+        let bytes_read = reader.read_line(&mut line).await.unwrap_or(0);
+        let mut list = clients.lock().await;
         if bytes_read == 0 {
             list.remove(&addr);
-            broadcast(&mut list, &format!("{name} left the chat\n"));
+            broadcast(&mut list, &format!("{name} left the chat\n")).await;
             println!("User disconnected, name: {name}, IP: {addr}");
             println!("Users online: {}", list.len());
             break;
@@ -65,12 +68,12 @@ fn handle_client(
 
         let message = format!("{name}: {line}");
 
-        broadcast(&mut list, &message);
+        broadcast(&mut list, &message).await;
     }
 }
 
-fn broadcast(list: &mut HashMap<SocketAddr, TcpStream>, message: &str) {
+async fn broadcast(list: &mut HashMap<SocketAddr, OwnedWriteHalf>, message: &str) {
     for client in list.values_mut() {
-        let _ = client.write_all(message.as_bytes());
+        let _ = client.write_all(message.as_bytes()).await;
     }
 }
