@@ -1,6 +1,6 @@
 use std::{
     collections::HashMap,
-    io::{Read, Write},
+    io::{BufRead, BufReader, Write},
     net::{SocketAddr, TcpListener, TcpStream},
     sync::{Arc, Mutex},
     thread,
@@ -16,6 +16,7 @@ fn main() {
         let addr = stream.peer_addr().expect("Failed to grab IP");
         let stream_for_list = stream.try_clone().expect("Failed to clone stream");
 
+        // 1. Move this maybe?
         {
             let mut list = clients.lock().expect("Lock failed");
             list.insert(addr, stream_for_list);
@@ -34,20 +35,37 @@ fn handle_client(
     clients: Arc<Mutex<HashMap<SocketAddr, TcpStream>>>,
     addr: SocketAddr,
 ) {
-    println!("User connected: {addr}");
-    let mut buffer = [0; 1024];
+    let _ = stream.write_all(b"Enter your name: ");
+    let mut reader = BufReader::new(stream);
+    let mut name = String::new();
+
+    let bytes_read = reader.read_line(&mut name).unwrap_or(0);
+
+    // 3. Maybe move this thing into a function?
+    if bytes_read == 0 {
+        let mut list = clients.lock().expect("Lock failed");
+        list.remove(&addr);
+        return;
+    }
+
+    let name = name.trim().to_string();
+    println!("User connected, name: {name}, IP: {addr}");
+    // 2. add "client connected" text to other clients here!
     loop {
-        let bytes_read = stream.read(&mut buffer).unwrap_or(0);
+        let mut line = String::new();
+        let bytes_read = reader.read_line(&mut line).unwrap_or(0);
         let mut list = clients.lock().expect("Lock failed");
         if bytes_read == 0 {
             list.remove(&addr);
-            println!("User disconnected: {addr}");
-            println!("Users online: {}", list.len()); // How do you put it inside the println?
+            println!("User disconnected, name: {name}, IP: {addr}");
+            println!("Users online: {}", list.len());
             break;
         }
 
+        let message = format!("{name}: {line}");
+
         for client in list.values_mut() {
-            let _ = client.write_all(&buffer[..bytes_read]);
+            let _ = client.write_all(message.as_bytes());
         }
     }
 }
