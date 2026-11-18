@@ -1,3 +1,5 @@
+mod protocol;
+
 use std::{collections::HashMap, net::SocketAddr, sync::Arc};
 
 use tokio::{
