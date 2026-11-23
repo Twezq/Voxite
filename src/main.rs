@@ -1,4 +1,5 @@
 mod protocol;
+use protocol::{ClientMessage, ServerMessage};
 
 use std::{collections::HashMap, net::SocketAddr, sync::Arc};
 
@@ -30,29 +31,40 @@ async fn main() {
 }
 
 async fn handle_client(
-    mut stream: TcpStream,
+    stream: TcpStream,
     clients: Arc<Mutex<HashMap<SocketAddr, OwnedWriteHalf>>>,
     addr: SocketAddr,
 ) {
-    // Asks for users name and connect them after they answered
-    let _ = stream.write_all(b"Enter your name: ").await;
-    let (read_half, write_half) = stream.into_split();
-
     // Split stream into read/write half for universal write usage
+    let (read_half, mut write_half) = stream.into_split();
     let mut reader = BufReader::new(read_half);
-    let mut name = String::new();
 
-    let bytes_read = reader.read_line(&mut name).await.unwrap_or(0);
+    let mut line = String::new();
+
+    let bytes_read = reader.read_line(&mut line).await.unwrap_or(0);
 
     if bytes_read == 0 {
         return;
     }
 
+    let name_error = ServerMessage::Error {
+        message: "First message must be setname".to_string(),
+    };
+
+    let name = match serde_json::from_str::<ClientMessage>(&line) {
+        Ok(ClientMessage::SetName { name }) => name,
+        _ => {
+            send(&mut write_half, &name_error).await;
+            return;
+        }
+    };
+
     let name = name.trim().to_string();
+
     {
         let mut list = clients.lock().await;
         list.insert(addr, write_half);
-        broadcast(&mut list, &format!("{name} joined the chat\n")).await;
+        broadcast(&mut list, &ServerMessage::UserJoined { name: name.clone() }).await;
     }
     println!("User connected, name: {name}, IP: {addr}");
 
@@ -62,20 +74,41 @@ async fn handle_client(
         let mut list = clients.lock().await;
         if bytes_read == 0 {
             list.remove(&addr);
-            broadcast(&mut list, &format!("{name} left the chat\n")).await;
+            broadcast(&mut list, &ServerMessage::UserLeft { name: name.clone() }).await;
             println!("User disconnected, name: {name}, IP: {addr}");
             println!("Users online: {}", list.len());
             break;
         }
 
-        let message = format!("{name}: {line}");
-
-        broadcast(&mut list, &message).await;
+        match serde_json::from_str::<ClientMessage>(&line) {
+            Ok(ClientMessage::Chat { text }) => {
+                let message = ServerMessage::Chat {
+                    from: name.clone(),
+                    text,
+                };
+                broadcast(&mut list, &message).await;
+            }
+            Ok(ClientMessage::SetName { .. }) => {
+                let message = ServerMessage::Error {
+                    message: ("Name already set".to_string()),
+                };
+                if let Some(writer) = list.get_mut(&addr) {
+                    send(writer, &message).await;
+                }
+            }
+            _ => {}
+        }
     }
 }
 
-async fn broadcast(list: &mut HashMap<SocketAddr, OwnedWriteHalf>, message: &str) {
+async fn broadcast(list: &mut HashMap<SocketAddr, OwnedWriteHalf>, message: &ServerMessage) {
     for client in list.values_mut() {
-        let _ = client.write_all(message.as_bytes()).await;
+        send(client, message).await;
     }
+}
+
+async fn send(writer: &mut OwnedWriteHalf, msg: &ServerMessage) {
+    let mut json = serde_json::to_string(msg).expect("Failed to parse JSON");
+    json.push('\n');
+    let _ = writer.write_all(json.as_bytes()).await;
 }

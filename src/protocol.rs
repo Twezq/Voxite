@@ -13,4 +13,5 @@ pub enum ServerMessage {
     Chat { from: String, text: String },
     UserJoined { name: String },
     UserLeft { name: String },
+    Error { message: String },
 }
