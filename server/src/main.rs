@@ -1,4 +1,3 @@
-mod protocol;
 use protocol::{ClientMessage, ServerMessage};
 
 use std::{collections::HashMap, net::SocketAddr, sync::Arc};
@@ -90,13 +89,20 @@ async fn handle_client(
             }
             Ok(ClientMessage::SetName { .. }) => {
                 let message = ServerMessage::Error {
-                    message: ("Name already set".to_string()),
+                    message: "Name already set".to_string(),
                 };
                 if let Some(writer) = list.get_mut(&addr) {
                     send(writer, &message).await;
                 }
             }
-            _ => {}
+            _ => {
+                let message = ServerMessage::Error {
+                    message: "Error: 000".to_string(),
+                };
+                if let Some(writer) = list.get_mut(&addr) {
+                    send(writer, &message).await;
+                }
+            }
         }
     }
 }
