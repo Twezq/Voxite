@@ -1,18 +1,15 @@
-use protocol::{ClientMessage, ServerMessage};
+mod client;
+
+use protocol::ServerMessage;
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Stdin, stdin},
-    net::{
-        TcpStream,
-        tcp::{OwnedReadHalf, OwnedWriteHalf},
-    },
+    io::{AsyncBufReadExt, BufReader, Stdin, stdin},
+    net::tcp::OwnedReadHalf,
 };
+
+use crate::client::Client;
 
 #[tokio::main]
 async fn main() {
-    let stream = TcpStream::connect("127.0.0.1:7878")
-        .await
-        .expect("Failed to connect to server");
-    let (read_half, mut write_half) = stream.into_split();
     let mut keyboard = BufReader::new(stdin());
 
     println!("Enter your name:");
@@ -22,15 +19,13 @@ async fn main() {
     keyboard.read_line(&mut name).await.unwrap_or(0);
     name = name.trim().to_string();
 
-    let set_name = ClientMessage::SetName { name };
-
-    send(&mut write_half, &set_name).await;
+    let (client, read_half) = Client::connect("127.0.0.1:7878", &name).await;
 
     tokio::spawn(async move {
         receive(read_half).await;
     });
 
-    write(write_half, keyboard).await;
+    write(client, keyboard).await;
 }
 
 async fn receive(read_half: OwnedReadHalf) {
@@ -64,7 +59,7 @@ async fn receive(read_half: OwnedReadHalf) {
     }
 }
 
-async fn write(mut write_half: OwnedWriteHalf, mut keyboard: BufReader<Stdin>) {
+async fn write(mut client: Client, mut keyboard: BufReader<Stdin>) {
     loop {
         let mut line = String::new();
 
@@ -77,14 +72,6 @@ async fn write(mut write_half: OwnedWriteHalf, mut keyboard: BufReader<Stdin>) {
             continue;
         }
 
-        let message = ClientMessage::Chat { text: line };
-
-        send(&mut write_half, &message).await;
+        client.send_message(&line).await;
     }
-}
-
-async fn send(writer: &mut OwnedWriteHalf, msg: &ClientMessage) {
-    let mut json = serde_json::to_string(msg).expect("Failed to parse JSON");
-    json.push('\n');
-    let _ = writer.write_all(json.as_bytes()).await;
 }
