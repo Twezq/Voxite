@@ -1,6 +1,6 @@
-use protocol::ClientMessage;
+use protocol::{ClientMessage, ServerMessage};
 use tokio::{
-    io::AsyncWriteExt,
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
     net::{
         TcpStream,
         tcp::{OwnedReadHalf, OwnedWriteHalf},
@@ -18,7 +18,7 @@ impl Client {
         let _ = self.writer.write_all(json.as_bytes()).await;
     }
 
-    pub async fn send_name(&mut self, name: &str) {
+    async fn send_name(&mut self, name: &str) {
         let set_name = ClientMessage::SetName {
             name: name.to_string(),
         };
@@ -32,7 +32,7 @@ impl Client {
         self.send_raw(&message).await;
     }
 
-    pub async fn connect(address: &str, name: &str) -> (Self, OwnedReadHalf) {
+    pub async fn connect(address: &str, name: &str) -> (Self, Inbox) {
         let stream = TcpStream::connect(address)
             .await
             .expect("Failed to connect to server");
@@ -41,6 +41,32 @@ impl Client {
         let mut client = Self { writer: write_half };
 
         client.send_name(name).await;
-        (client, read_half)
+        (
+            client,
+            Inbox {
+                reader: BufReader::new(read_half),
+            },
+        )
+    }
+}
+
+pub struct Inbox {
+    pub reader: BufReader<OwnedReadHalf>,
+}
+
+impl Inbox {
+    pub async fn next_message(&mut self) -> Option<ServerMessage> {
+        loop {
+            let mut line = String::new();
+            let read_line = self.reader.read_line(&mut line).await.unwrap_or(0);
+
+            if read_line == 0 {
+                return None;
+            }
+
+            if let Ok(message) = serde_json::from_str::<ServerMessage>(&line) {
+                return Some(message);
+            }
+        }
     }
 }
