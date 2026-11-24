@@ -51,7 +51,7 @@ impl Client {
 }
 
 pub struct Inbox {
-    pub reader: BufReader<OwnedReadHalf>,
+    reader: BufReader<OwnedReadHalf>,
 }
 
 impl Inbox {

@@ -7,10 +7,9 @@ use crate::client::{Client, Inbox};
 
 #[tokio::main]
 async fn main() {
-    let mut keyboard = BufReader::new(stdin());
-
     println!("Enter your name:");
 
+    let mut keyboard = BufReader::new(stdin());
     let mut name = String::new();
 
     keyboard.read_line(&mut name).await.unwrap_or(0);
