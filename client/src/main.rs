@@ -1,9 +1,7 @@
-mod client;
-
 use protocol::ServerMessage;
 use tokio::io::{AsyncBufReadExt, BufReader, Stdin, stdin};
 
-use crate::client::{Client, Inbox};
+use connection::{Client, Inbox};
 
 #[tokio::main]
 async fn main() {
