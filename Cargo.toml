@@ -1,3 +1,3 @@
 [workspace]
 resolver = "3"
-members = ["client", "connection", "protocol","server"]
+members = ["client", "connection", "gui", "protocol","server"]

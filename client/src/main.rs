@@ -1,7 +1,6 @@
+use connection::{Client, Inbox};
 use protocol::ServerMessage;
 use tokio::io::{AsyncBufReadExt, BufReader, Stdin, stdin};
-
-use connection::{Client, Inbox};
 
 #[tokio::main]
 async fn main() {
