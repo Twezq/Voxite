@@ -1,21 +1,35 @@
+use connection::Client;
 use eframe::egui;
+use protocol::ServerMessage;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 fn main() -> eframe::Result {
+    let runtime = tokio::runtime::Runtime::new().expect("Failed to start tokio");
+    let _guard = runtime.enter();
+
+    let name = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| "Guest".to_string());
+
     eframe::run_native(
         "Voxite",
         eframe::NativeOptions::default(),
-        Box::new(|_cc| Ok(Box::new(VoxiteApp::default()))),
+        Box::new(move |cc| Ok(Box::new(VoxiteApp::new(cc, name)))),
     )
 }
 
-#[derive(Default)]
 struct VoxiteApp {
     messages: Vec<String>,
     input: String,
+    outgoing: UnboundedSender<String>,
+    incoming: UnboundedReceiver<ServerMessage>,
 }
 
 impl eframe::App for VoxiteApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        while let Ok(message) = self.incoming.try_recv() {
+            self.messages.push(self.format_message(message));
+        }
         egui::Panel::bottom("input_bar").show(ui, |ui| {
             self.input_bar(ui);
         });
@@ -26,9 +40,56 @@ impl eframe::App for VoxiteApp {
 }
 
 impl VoxiteApp {
+    fn new(cc: &eframe::CreationContext<'_>, name: String) -> Self {
+        let (outgoing_tx, mut outgoing_rx) = unbounded_channel::<String>();
+        let (incoming_tx, incoming_rx) = unbounded_channel::<ServerMessage>();
+        let ctx = cc.egui_ctx.clone();
+
+        tokio::spawn(async move {
+            let (mut client, mut inbox) = Client::connect("127.0.0.1:7878", &name).await;
+
+            tokio::spawn(async move {
+                while let Some(message) = inbox.next_message().await {
+                    if incoming_tx.send(message).is_err() {
+                        break;
+                    }
+                    ctx.request_repaint();
+                }
+            });
+
+            while let Some(text) = outgoing_rx.recv().await {
+                client.send_message(&text).await;
+            }
+        });
+
+        Self {
+            messages: Vec::new(),
+            input: String::new(),
+            outgoing: outgoing_tx,
+            incoming: incoming_rx,
+        }
+    }
+
+    fn format_message(&self, message: ServerMessage) -> String {
+        match message {
+            ServerMessage::Chat { from, text } => {
+                format!("{from}: {text}")
+            }
+            ServerMessage::UserJoined { name } => {
+                format!("{name} joined the chat")
+            }
+            ServerMessage::UserLeft { name } => {
+                format!("{name} left the chat")
+            }
+            ServerMessage::Error { message } => {
+                format!("[ERROR] {message}")
+            }
+        }
+    }
+
     fn send(&mut self) {
         if !self.input.trim().is_empty() {
-            self.messages.push(self.input.clone());
+            let _ = self.outgoing.send(self.input.clone());
             self.input.clear();
         }
     }

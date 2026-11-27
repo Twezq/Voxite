@@ -4,4 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+connection = { version = "0.1.0", path = "../connection" }
 eframe = "0.37.0"
+protocol = { version = "0.1.0", path = "../protocol" }
+tokio = { version = "1.54.1", features = ["full"] }
