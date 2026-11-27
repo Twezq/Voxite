@@ -28,7 +28,7 @@ struct VoxiteApp {
 impl eframe::App for VoxiteApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         while let Ok(message) = self.incoming.try_recv() {
-            self.messages.push(self.format_message(message));
+            self.messages.push(Self::format_message(message));
         }
         egui::Panel::bottom("input_bar").show(ui, |ui| {
             self.input_bar(ui);
@@ -70,7 +70,7 @@ impl VoxiteApp {
         }
     }
 
-    fn format_message(&self, message: ServerMessage) -> String {
+    fn format_message(message: ServerMessage) -> String {
         match message {
             ServerMessage::Chat { from, text } => {
                 format!("{from}: {text}")
@@ -89,7 +89,7 @@ impl VoxiteApp {
 
     fn send(&mut self) {
         if !self.input.trim().is_empty() {
-            let _ = self.outgoing.send(self.input.clone());
+            let _ = self.outgoing.send(self.input.clone().trim().to_string());
             self.input.clear();
         }
     }
