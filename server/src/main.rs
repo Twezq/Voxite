@@ -1,4 +1,5 @@
 use protocol::{ClientMessage, ServerMessage};
+use sqlx::{Pool, Sqlite, SqlitePool, sqlite::SqliteConnectOptions};
 
 use std::{collections::HashMap, net::SocketAddr, sync::Arc};
 
@@ -17,6 +18,8 @@ async fn main() {
     // Universal list location of all clients for every task to use.
     let clients = Arc::new(Mutex::new(HashMap::new()));
 
+    let db = setup_database().await;
+
     loop {
         let (stream, addr) = listener
             .accept()
@@ -24,15 +27,44 @@ async fn main() {
             .expect("Failed to accept connection");
 
         let clients = Arc::clone(&clients);
+        let db = db.clone();
 
-        tokio::spawn(async move { handle_client(stream, clients, addr).await });
+        tokio::spawn(async move { handle_client(stream, clients, addr, db).await });
     }
+}
+
+async fn setup_database() -> Pool<Sqlite> {
+    let options = SqliteConnectOptions::new()
+        .filename("voxite.db")
+        .create_if_missing(true);
+
+    let db = SqlitePool::connect_with(options)
+        .await
+        .expect("Failed to open database");
+
+    let err = sqlx::query(
+        r#"CREATE TABLE IF NOT EXISTS messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            sender TEXT NOT NULL,
+            text TEXT NOT NULL,
+            sent_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )"#,
+    )
+    .execute(&db)
+    .await;
+
+    if let Err(e) = err {
+        eprintln!("Failed to create database: {e}");
+    }
+
+    db
 }
 
 async fn handle_client(
     stream: TcpStream,
     clients: Arc<Mutex<HashMap<SocketAddr, OwnedWriteHalf>>>,
     addr: SocketAddr,
+    db: SqlitePool,
 ) {
     // Split stream into read/write half for universal write usage
     let (read_half, mut write_half) = stream.into_split();
@@ -60,6 +92,19 @@ async fn handle_client(
 
     let name = name.trim().to_string();
 
+    let mut rows: Vec<(String, String)> =
+        sqlx::query_as("SELECT sender, text FROM messages ORDER BY id DESC LIMIT 50")
+            .fetch_all(&db)
+            .await
+            .unwrap_or_default();
+
+    rows.reverse();
+
+    for (sender, text) in rows {
+        let message = ServerMessage::Chat { from: sender, text };
+        send(&mut write_half, &message).await;
+    }
+
     {
         let mut list = clients.lock().await;
         list.insert(addr, write_half);
@@ -81,6 +126,16 @@ async fn handle_client(
 
         match serde_json::from_str::<ClientMessage>(&line) {
             Ok(ClientMessage::Chat { text }) => {
+                let err = sqlx::query(r#"INSERT INTO messages (sender, text) VALUES (?, ?)"#)
+                    .bind(&name)
+                    .bind(&text)
+                    .execute(&db)
+                    .await;
+
+                if let Err(e) = err {
+                    eprintln!("Failed to save message: {e}")
+                }
+
                 let message = ServerMessage::Chat {
                     from: name.clone(),
                     text,

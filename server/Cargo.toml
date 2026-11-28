@@ -6,4 +6,5 @@ edition = "2024"
 [dependencies]
 protocol = { version = "0.1.0", path = "../protocol" }
 serde_json = "1.0.154"
+sqlx = { version = "0.9.1", features = ["runtime-tokio", "sqlite"] }
 tokio = { version = "1.54.1", features = ["full"] }
