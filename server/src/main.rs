@@ -1,5 +1,5 @@
 use protocol::{ClientMessage, ServerMessage};
-use sqlx::{Pool, Sqlite, SqlitePool, sqlite::SqliteConnectOptions};
+use sqlx::{SqlitePool, sqlite::SqliteConnectOptions};
 
 use std::{collections::HashMap, net::SocketAddr, sync::Arc};
 
@@ -33,7 +33,7 @@ async fn main() {
     }
 }
 
-async fn setup_database() -> Pool<Sqlite> {
+async fn setup_database() -> SqlitePool {
     let options = SqliteConnectOptions::new()
         .filename("voxite.db")
         .create_if_missing(true);
@@ -42,7 +42,7 @@ async fn setup_database() -> Pool<Sqlite> {
         .await
         .expect("Failed to open database");
 
-    let err = sqlx::query(
+    sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS messages (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             sender TEXT NOT NULL,
@@ -51,11 +51,8 @@ async fn setup_database() -> Pool<Sqlite> {
             )"#,
     )
     .execute(&db)
-    .await;
-
-    if let Err(e) = err {
-        eprintln!("Failed to create database: {e}");
-    }
+    .await
+    .expect("Failed to create database");
 
     db
 }
@@ -115,24 +112,26 @@ async fn handle_client(
     loop {
         let mut line = String::new();
         let bytes_read = reader.read_line(&mut line).await.unwrap_or(0);
-        let mut list = clients.lock().await;
-        if bytes_read == 0 {
-            list.remove(&addr);
-            broadcast(&mut list, &ServerMessage::UserLeft { name: name.clone() }).await;
-            println!("User disconnected, name: {name}, IP: {addr}");
-            println!("Users online: {}", list.len());
-            break;
+        {
+            let mut list = clients.lock().await;
+            if bytes_read == 0 {
+                list.remove(&addr);
+                broadcast(&mut list, &ServerMessage::UserLeft { name: name.clone() }).await;
+                println!("User disconnected, name: {name}, IP: {addr}");
+                println!("Users online: {}", list.len());
+                break;
+            }
         }
 
         match serde_json::from_str::<ClientMessage>(&line) {
             Ok(ClientMessage::Chat { text }) => {
-                let err = sqlx::query(r#"INSERT INTO messages (sender, text) VALUES (?, ?)"#)
+                let result = sqlx::query(r#"INSERT INTO messages (sender, text) VALUES (?, ?)"#)
                     .bind(&name)
                     .bind(&text)
                     .execute(&db)
                     .await;
 
-                if let Err(e) = err {
+                if let Err(e) = result {
                     eprintln!("Failed to save message: {e}")
                 }
 
@@ -140,9 +139,11 @@ async fn handle_client(
                     from: name.clone(),
                     text,
                 };
+                let mut list = clients.lock().await;
                 broadcast(&mut list, &message).await;
             }
             Ok(ClientMessage::SetName { .. }) => {
+                let mut list = clients.lock().await;
                 let message = ServerMessage::Error {
                     message: "Name already set".to_string(),
                 };
@@ -151,8 +152,9 @@ async fn handle_client(
                 }
             }
             _ => {
+                let mut list = clients.lock().await;
                 let message = ServerMessage::Error {
-                    message: "Error: 000".to_string(),
+                    message: "Error: Invalid message".to_string(),
                 };
                 if let Some(writer) = list.get_mut(&addr) {
                     send(writer, &message).await;
