@@ -4,15 +4,43 @@ use tokio::io::{AsyncBufReadExt, BufReader, Stdin, stdin};
 
 #[tokio::main]
 async fn main() {
-    println!("Enter your name:");
-
     let mut keyboard = BufReader::new(stdin());
-    let mut name = String::new();
 
-    keyboard.read_line(&mut name).await.unwrap_or(0);
-    name = name.trim().to_string();
+    let (mut client, mut inbox) = Client::connect("127.0.0.1:7878").await;
 
-    let (client, inbox) = Client::connect("127.0.0.1:7878", &name).await;
+    loop {
+        let choice = ask(&mut keyboard, "1) Log in   2) Register").await;
+        if choice != "1" && choice != "2" {
+            println!("Pick 1 or 2");
+            continue;
+        }
+
+        let username = ask(&mut keyboard, "Username: ").await;
+        let password = ask(&mut keyboard, "Password: ").await;
+
+        match choice.as_str() {
+            "1" => client.login(&username, &password).await,
+            "2" => client.register(&username, &password).await,
+            _ => {
+                println!("Pick 1 or 2");
+                continue;
+            }
+        }
+        match inbox.next_message().await {
+            Some(ServerMessage::LoggedIn { username }) => {
+                println!("Welcome, {username}");
+                break;
+            }
+            Some(ServerMessage::Error { message }) => {
+                eprintln!("Error: {message}");
+            }
+            Some(_) => {}
+            None => {
+                println!("Server closed the connection");
+                return;
+            }
+        }
+    }
 
     tokio::spawn(async move {
         receive(inbox).await;
@@ -36,6 +64,7 @@ async fn receive(mut inbox: Inbox) {
             ServerMessage::Error { message } => {
                 println!("[Error] {message}");
             }
+            ServerMessage::LoggedIn { .. } => {}
         }
     }
 
@@ -58,4 +87,11 @@ async fn write(mut client: Client, mut keyboard: BufReader<Stdin>) {
 
         client.send_message(&line).await;
     }
+}
+
+async fn ask(keyboard: &mut BufReader<Stdin>, question: &str) -> String {
+    println!("{question}");
+    let mut answer = String::new();
+    keyboard.read_line(&mut answer).await.unwrap_or(0);
+    answer.trim().to_string()
 }

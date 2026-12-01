@@ -18,13 +18,6 @@ impl Client {
         let _ = self.writer.write_all(json.as_bytes()).await;
     }
 
-    async fn send_name(&mut self, name: &str) {
-        let set_name = ClientMessage::SetName {
-            name: name.to_string(),
-        };
-        self.send_raw(&set_name).await;
-    }
-
     pub async fn send_message(&mut self, text: &str) {
         let message = ClientMessage::Chat {
             text: text.to_string(),
@@ -32,21 +25,34 @@ impl Client {
         self.send_raw(&message).await;
     }
 
-    pub async fn connect(address: &str, name: &str) -> (Self, Inbox) {
+    pub async fn connect(address: &str) -> (Self, Inbox) {
         let stream = TcpStream::connect(address)
             .await
             .expect("Failed to connect to server");
 
         let (read_half, write_half) = stream.into_split();
-        let mut client = Self { writer: write_half };
-
-        client.send_name(name).await;
         (
-            client,
+            Self { writer: write_half },
             Inbox {
                 reader: BufReader::new(read_half),
             },
         )
+    }
+
+    pub async fn register(&mut self, username: &str, password: &str) {
+        let msg = ClientMessage::Register {
+            username: username.to_string(),
+            password: password.to_string(),
+        };
+        self.send_raw(&msg).await;
+    }
+
+    pub async fn login(&mut self, username: &str, password: &str) {
+        let msg = ClientMessage::Login {
+            username: username.to_string(),
+            password: password.to_string(),
+        };
+        self.send_raw(&msg).await;
     }
 }
 

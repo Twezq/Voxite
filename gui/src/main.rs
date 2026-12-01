@@ -7,14 +7,15 @@ fn main() -> eframe::Result {
     let runtime = tokio::runtime::Runtime::new().expect("Failed to start tokio");
     let _guard = runtime.enter();
 
-    let name = std::env::args()
+    let username = std::env::args()
         .nth(1)
         .unwrap_or_else(|| "Guest".to_string());
+    let password = std::env::args().nth(2).unwrap_or_default();
 
     eframe::run_native(
         "Voxite",
         eframe::NativeOptions::default(),
-        Box::new(move |cc| Ok(Box::new(VoxiteApp::new(cc, name)))),
+        Box::new(move |cc| Ok(Box::new(VoxiteApp::new(cc, username, password)))),
     )
 }
 
@@ -40,13 +41,14 @@ impl eframe::App for VoxiteApp {
 }
 
 impl VoxiteApp {
-    fn new(cc: &eframe::CreationContext<'_>, name: String) -> Self {
+    fn new(cc: &eframe::CreationContext<'_>, username: String, password: String) -> Self {
         let (outgoing_tx, mut outgoing_rx) = unbounded_channel::<String>();
         let (incoming_tx, incoming_rx) = unbounded_channel::<ServerMessage>();
         let ctx = cc.egui_ctx.clone();
 
         tokio::spawn(async move {
-            let (mut client, mut inbox) = Client::connect("127.0.0.1:7878", &name).await;
+            let (mut client, mut inbox) = Client::connect("127.0.0.1:7878").await;
+            client.login(&username, &password).await;
 
             tokio::spawn(async move {
                 while let Some(message) = inbox.next_message().await {
@@ -83,6 +85,9 @@ impl VoxiteApp {
             }
             ServerMessage::Error { message } => {
                 format!("[ERROR] {message}")
+            }
+            ServerMessage::LoggedIn { username } => {
+                format!("Logged in as {username}")
             }
         }
     }
