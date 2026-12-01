@@ -1,3 +1,9 @@
 [workspace]
 resolver = "3"
 members = ["client", "connection", "gui", "protocol","server"]
+
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
