@@ -1,54 +1,71 @@
+mod model;
+
 use connection::Client;
 use eframe::egui;
 use protocol::ServerMessage;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
+use crate::model::{Command, Screen};
+
 fn main() -> eframe::Result {
     let runtime = tokio::runtime::Runtime::new().expect("Failed to start tokio");
     let _guard = runtime.enter();
 
-    let username = std::env::args()
-        .nth(1)
-        .unwrap_or_else(|| "Guest".to_string());
-    let password = std::env::args().nth(2).unwrap_or_default();
-
     eframe::run_native(
         "Voxite",
         eframe::NativeOptions::default(),
-        Box::new(move |cc| Ok(Box::new(VoxiteApp::new(cc, username, password)))),
+        Box::new(move |cc| Ok(Box::new(VoxiteApp::new(cc)))),
     )
 }
 
 struct VoxiteApp {
     messages: Vec<String>,
     input: String,
-    outgoing: UnboundedSender<String>,
+    outgoing: UnboundedSender<Command>,
     incoming: UnboundedReceiver<ServerMessage>,
+    screen: Screen,
+    username: String,
+    password: String,
+    login_error: Option<String>,
 }
 
 impl eframe::App for VoxiteApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         while let Ok(message) = self.incoming.try_recv() {
-            self.messages.push(Self::format_message(message));
+            match message {
+                ServerMessage::LoggedIn { username } => {
+                    self.screen = Screen::Chat;
+                    self.login_error = None;
+                    self.messages.push(format!("Logged in as {username}"));
+                }
+                ServerMessage::Error { message } if self.screen == Screen::Login => {
+                    self.login_error = Some(message);
+                }
+                other => self.messages.push(Self::format_message(other)),
+            }
         }
-        egui::Panel::bottom("input_bar").show(ui, |ui| {
-            self.input_bar(ui);
-        });
-        egui::CentralPanel::default_margins().show(ui, |ui| {
-            self.message_list(ui);
-        });
+        match self.screen {
+            Screen::Login => self.login_screen(ui),
+            Screen::Chat => {
+                egui::Panel::bottom("input_bar").show(ui, |ui| {
+                    self.input_bar(ui);
+                });
+                egui::CentralPanel::default_margins().show(ui, |ui| {
+                    self.message_list(ui);
+                });
+            }
+        }
     }
 }
 
 impl VoxiteApp {
-    fn new(cc: &eframe::CreationContext<'_>, username: String, password: String) -> Self {
-        let (outgoing_tx, mut outgoing_rx) = unbounded_channel::<String>();
+    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let (outgoing_tx, mut outgoing_rx) = unbounded_channel::<Command>();
         let (incoming_tx, incoming_rx) = unbounded_channel::<ServerMessage>();
         let ctx = cc.egui_ctx.clone();
 
         tokio::spawn(async move {
             let (mut client, mut inbox) = Client::connect("127.0.0.1:7878").await;
-            client.login(&username, &password).await;
 
             tokio::spawn(async move {
                 while let Some(message) = inbox.next_message().await {
@@ -59,8 +76,18 @@ impl VoxiteApp {
                 }
             });
 
-            while let Some(text) = outgoing_rx.recv().await {
-                client.send_message(&text).await;
+            while let Some(command) = outgoing_rx.recv().await {
+                match command {
+                    Command::Login { username, password } => {
+                        client.login(&username, &password).await;
+                    }
+                    Command::Register { username, password } => {
+                        client.register(&username, &password).await;
+                    }
+                    Command::Chat { text } => {
+                        client.send_message(&text).await;
+                    }
+                }
             }
         });
 
@@ -69,6 +96,10 @@ impl VoxiteApp {
             input: String::new(),
             outgoing: outgoing_tx,
             incoming: incoming_rx,
+            screen: Screen::Login,
+            username: String::new(),
+            password: String::new(),
+            login_error: None,
         }
     }
 
@@ -83,20 +114,57 @@ impl VoxiteApp {
             ServerMessage::UserLeft { name } => {
                 format!("{name} left the chat")
             }
-            ServerMessage::Error { message } => {
-                format!("[ERROR] {message}")
-            }
             ServerMessage::LoggedIn { username } => {
                 format!("Logged in as {username}")
+            }
+            ServerMessage::Error { message } => {
+                format!("[ERROR] {message}")
             }
         }
     }
 
     fn send(&mut self) {
         if !self.input.trim().is_empty() {
-            let _ = self.outgoing.send(self.input.clone().trim().to_string());
+            let _ = self.outgoing.send(Command::Chat {
+                text: self.input.clone().trim().to_string(),
+            });
             self.input.clear();
         }
+    }
+
+    fn login_screen(&mut self, ui: &mut egui::Ui) {
+        egui::CentralPanel::default_margins().show(ui, |ui| {
+            ui.heading("Welcome to Voxite");
+            ui.label("Username");
+            ui.text_edit_singleline(&mut self.username);
+            ui.label("Password");
+            let response = ui.add(egui::TextEdit::singleline(&mut self.password).password(true));
+            if let Some(error) = &self.login_error {
+                ui.colored_label(egui::Color32::RED, error);
+            }
+
+            ui.horizontal(|ui| {
+                let enter_pressed =
+                    response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+
+                if ui.button("Login").clicked() || enter_pressed {
+                    let message = Command::Login {
+                        username: self.username.trim().to_string(),
+                        password: self.password.clone(),
+                    };
+                    let _ = self.outgoing.send(message);
+                    self.password.clear();
+                }
+                if ui.button("Register").clicked() {
+                    let message = Command::Register {
+                        username: self.username.trim().to_string(),
+                        password: self.password.clone(),
+                    };
+                    let _ = self.outgoing.send(message);
+                    self.password.clear();
+                }
+            });
+        });
     }
 
     fn input_bar(&mut self, ui: &mut egui::Ui) {
