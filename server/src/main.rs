@@ -10,6 +10,8 @@ use tokio::{
     sync::Mutex,
 };
 
+const DEFAULT_CHANNEL: i64 = 1;
+
 #[tokio::main]
 async fn main() {
     let listener = TcpListener::bind("127.0.0.1:7878")
@@ -44,18 +46,6 @@ async fn setup_database() -> SqlitePool {
         .expect("Failed to open database");
 
     sqlx::query(
-        r#"CREATE TABLE IF NOT EXISTS messages (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            sender TEXT NOT NULL,
-            text TEXT NOT NULL,
-            sent_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-            )"#,
-    )
-    .execute(&db)
-    .await
-    .expect("Failed to create message database");
-
-    sqlx::query(
         r#"CREATE TABLE IF NOT EXISTS users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT NOT NULL UNIQUE,
@@ -64,7 +54,71 @@ async fn setup_database() -> SqlitePool {
     )
     .execute(&db)
     .await
-    .expect("Failed to create user database");
+    .expect("Failed to create users database");
+
+    sqlx::query(
+        r#"CREATE TABLE IF NOT EXISTS servers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            owner_id INTEGER REFERENCES users(id)
+            )"#,
+    )
+    .execute(&db)
+    .await
+    .expect("Failed to create servers database");
+
+    sqlx::query(
+        r#"CREATE TABLE IF NOT EXISTS channels (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            server_id INTEGER NOT NULL REFERENCES servers(id),
+            name TEXT NOT NULL
+            )"#,
+    )
+    .execute(&db)
+    .await
+    .expect("Failed to create channels database");
+
+    sqlx::query(
+        r#"CREATE TABLE IF NOT EXISTS server_members (
+            user_id INTEGER NOT NULL REFERENCES users(id),
+            server_id INTEGER NOT NULL REFERENCES servers(id),
+            PRIMARY KEY (user_id, server_id)
+            )"#,
+    )
+    .execute(&db)
+    .await
+    .expect("Failed to create server_members database");
+
+    sqlx::query(
+        r#"CREATE TABLE IF NOT EXISTS messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            channel_id INTEGER NOT NULL REFERENCES channels(id),
+            sender TEXT NOT NULL,
+            text TEXT NOT NULL,
+            sent_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )"#,
+    )
+    .execute(&db)
+    .await
+    .expect("Failed to create messages database");
+
+    sqlx::query(
+        r#"
+        INSERT OR IGNORE INTO servers (id, name) VALUES (1, 'Voxite')
+        "#,
+    )
+    .execute(&db)
+    .await
+    .expect("Failed to insert setup value servers-1_Voxite");
+
+    sqlx::query(
+        r#"
+        INSERT OR IGNORE INTO channels (id, server_id, name) VALUES (1, 1, 'general')
+        "#,
+    )
+    .execute(&db)
+    .await
+    .expect("Failed to insert setup value channels-1_1_general");
 
     db
 }
@@ -131,11 +185,13 @@ async fn handle_client(
     };
     send(&mut write_half, msg).await;
 
-    let mut rows: Vec<(String, String)> =
-        sqlx::query_as("SELECT sender, text FROM messages ORDER BY id DESC LIMIT 50")
-            .fetch_all(&db)
-            .await
-            .unwrap_or_default();
+    let mut rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT sender, text FROM messages WHERE channel_id = ? ORDER BY id DESC LIMIT 50",
+    )
+    .bind(DEFAULT_CHANNEL)
+    .fetch_all(&db)
+    .await
+    .unwrap_or_default();
 
     rows.reverse();
 
@@ -167,11 +223,14 @@ async fn handle_client(
 
         match serde_json::from_str::<ClientMessage>(&line) {
             Ok(ClientMessage::Chat { text }) => {
-                let result = sqlx::query(r#"INSERT INTO messages (sender, text) VALUES (?, ?)"#)
-                    .bind(&name)
-                    .bind(&text)
-                    .execute(&db)
-                    .await;
+                let result = sqlx::query(
+                    r#" INSERT INTO messages (channel_id, sender, text) VALUES (?, ?, ?)"#,
+                )
+                .bind(DEFAULT_CHANNEL)
+                .bind(&name)
+                .bind(&text)
+                .execute(&db)
+                .await;
 
                 if let Err(e) = result {
                     eprintln!("Failed to save message: {e}")
