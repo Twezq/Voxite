@@ -25,18 +25,16 @@ impl Client {
         self.send_raw(&message).await;
     }
 
-    pub async fn connect(address: &str) -> (Self, Inbox) {
-        let stream = TcpStream::connect(address)
-            .await
-            .expect("Failed to connect to server");
+    pub async fn connect(address: &str) -> std::io::Result<(Self, Inbox)> {
+        let stream = TcpStream::connect(address).await?;
 
         let (read_half, write_half) = stream.into_split();
-        (
+        Ok((
             Self { writer: write_half },
             Inbox {
                 reader: BufReader::new(read_half),
             },
-        )
+        ))
     }
 
     pub async fn register(&mut self, username: &str, password: &str) {

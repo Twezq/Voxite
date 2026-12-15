@@ -65,7 +65,16 @@ impl VoxiteApp {
         let ctx = cc.egui_ctx.clone();
 
         tokio::spawn(async move {
-            let (mut client, mut inbox) = Client::connect("127.0.0.1:7878").await;
+            let (mut client, mut inbox) = match Client::connect("127.0.0.1:7878").await {
+                Ok(pair) => pair,
+                Err(_) => {
+                    let _ = incoming_tx.send(ServerMessage::Error {
+                        message: "Couldn't connect to the server".to_string(),
+                    });
+                    ctx.request_repaint();
+                    return;
+                }
+            };
 
             tokio::spawn(async move {
                 while let Some(message) = inbox.next_message().await {
@@ -74,6 +83,10 @@ impl VoxiteApp {
                     }
                     ctx.request_repaint();
                 }
+                let _ = incoming_tx.send(ServerMessage::Error {
+                    message: "Disconnected from the server".to_string(),
+                });
+                ctx.request_repaint();
             });
 
             while let Some(command) = outgoing_rx.recv().await {

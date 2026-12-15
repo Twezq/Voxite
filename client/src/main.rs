@@ -6,7 +6,13 @@ use tokio::io::{AsyncBufReadExt, BufReader, Stdin, stdin};
 async fn main() {
     let mut keyboard = BufReader::new(stdin());
 
-    let (mut client, mut inbox) = Client::connect("127.0.0.1:7878").await;
+    let (mut client, mut inbox) = match Client::connect("127.0.0.1:7878").await {
+        Ok(pair) => pair,
+        Err(e) => {
+            eprintln!("Couldn't connect to the server: {e}");
+            return;
+        }
+    };
 
     loop {
         let choice = ask(&mut keyboard, "1) Log in   2) Register").await;
