@@ -51,7 +51,7 @@ cargo run -p client
 flowchart LR
   gui --> connection
   client --> connection
-  connection --> "JSON over TCP" --> server
+  connection -- "JSON over TCP" --> server
   server --> db[(SQLite)]
   protocol --> connection
   protocol --> server
