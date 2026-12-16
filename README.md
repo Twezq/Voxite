@@ -19,7 +19,9 @@ Please note that the current state of the project is not ready for public use.
 - Clear messages when the server is down or the connection drops
 
 ## Running the project
-**Requirements**: Rust ([https://rustup.rs](https://rustup.rs))
+**Requirements**: 
+- Rust ([https://rustup.rs](https://rustup.rs)).
+- The first build takes a few minutes; after that it’s fast.
 
 **Steps**:
 1. Download the project:
