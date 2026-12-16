@@ -22,12 +22,16 @@ Please note that the current state of the project is not ready for public use.
 **Requirements**: Rust ([https://rustup.rs](https://rustup.rs))
 
 **Steps**:
-1. Clone the repo [repo](link)
-2. In the root folder run 
-```bash 
+1. Download the project:
+```bash
+git clone https://github.com/Twezq/Voxite.git
+cd Voxite
+```
+2. Start the server:
+```bash
 cargo run -p server
 ```
-3. In another terminal run
+3. In another terminal, start a client:
 ```bash
 cargo run -p gui
 # or
@@ -41,7 +45,7 @@ cargo run -p client
 ## Architecture
 | Crate | What it does |
 |--|--|
-| `server` | Proccesses, validates, stores, and executes everything. |
+| `server` | Processes, validates, stores, and executes everything. |
 | `protocol` | Defines every message the client and server can send, shared by both. |
 | `connection` | The network crate used by both the client and the server. All receiving and sending goes through here. |
 | `client` | A terminal client: log in and chat from the command line. Used for testing purposes. |
